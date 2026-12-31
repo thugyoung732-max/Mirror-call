@@ -5,7 +5,7 @@ import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { ArrowUpRight, Camera, Copy, Link2, Mic, MicOff, PhoneOff, ShieldCheck, Video, VideoOff, Wifi } from "lucide-react";
 
 type Role = "host" | "guest";
-type Signal = { type: "offer" | "answer" | "candidate"; data: RTCSessionDescriptionInit | RTCIceCandidateInit };
+type Signal = { type: "offer" | "answer" | "candidate" | "ready"; data: any };
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
@@ -79,7 +79,7 @@ export default function Home() {
       roomChannel.on("broadcast", { event: "signal" }, async ({ payload }) => {
         const signal = payload as Signal;
         try {
-          if ((signal as Signal & { type: string }).type === "ready" && selectedRole === "host") {
+          if (signal.type === "ready" && selectedRole === "host") {
             const offer = await peer.createOffer();
             await peer.setLocalDescription(offer);
             await roomChannel.send({ type: "broadcast", event: "signal", payload: { type: "offer", data: offer } });
