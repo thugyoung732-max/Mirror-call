@@ -79,7 +79,12 @@ export default function Home() {
       roomChannel.on("broadcast", { event: "signal" }, async ({ payload }) => {
         const signal = payload as Signal;
         try {
-          if (signal.type === "offer" && selectedRole === "guest") {
+          if ((signal as Signal & { type: string }).type === "ready" && selectedRole === "host") {
+            const offer = await peer.createOffer();
+            await peer.setLocalDescription(offer);
+            await roomChannel.send({ type: "broadcast", event: "signal", payload: { type: "offer", data: offer } });
+            setStatus("Calling guest…");
+          } else if (signal.type === "offer" && selectedRole === "guest") {
             await peer.setRemoteDescription(new RTCSessionDescription(signal.data as RTCSessionDescriptionInit));
             for (const candidate of pendingCandidates.current) await peer.addIceCandidate(new RTCIceCandidate(candidate));
             pendingCandidates.current = [];
@@ -105,10 +110,8 @@ export default function Home() {
         if (state === "SUBSCRIBED") {
           setJoined(true);
           setStatus(selectedRole === "host" ? "Waiting for guest to join…" : "Joined room — waiting for host…");
-          if (selectedRole === "host") {
-            const offer = await peer.createOffer();
-            await peer.setLocalDescription(offer);
-            await roomChannel.send({ type: "broadcast", event: "signal", payload: { type: "offer", data: offer } });
+          if (selectedRole === "guest") {
+            await roomChannel.send({ type: "broadcast", event: "signal", payload: { type: "ready", data: {} } });
           }
         }
       });
