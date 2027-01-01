@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "MIRROR-CALL — Private video rooms",
-  description: "Private, browser-based video rooms with creative, clearly labelled camera effects.",
+  description: "Private browser video rooms with experimental real-time body tracking and character experiences.",
   applicationName: "MIRROR-CALL",
   appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "MIRROR-CALL" }
 };
