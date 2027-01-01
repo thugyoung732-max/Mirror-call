@@ -2,163 +2,160 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { FilesetResolver, FaceLandmarker } from "@mediapipe/tasks-vision";
+import { FaceLandmarker, FilesetResolver } from "@mediapipe/tasks-vision";
 
-type FaceShape = { categoryName: string; score: number };
+type Point = { x: number; y: number; z?: number };
 
 export default function FaceLab() {
-  const mountRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
-  const sceneRef = useRef<THREE.Scene | null>(null);
-  const camera3dRef = useRef<THREE.PerspectiveCamera | null>(null);
-  const modelRef = useRef<THREE.Object3D | null>(null);
-  const landmarkerRef = useRef<FaceLandmarker | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const renderRafRef = useRef<number>(0);
-  const trackingRafRef = useRef<number>(0);
+  const landmarkerRef = useRef<FaceLandmarker | null>(null);
+  const imageLandmarkerRef = useRef<FaceLandmarker | null>(null);
+  const photoRef = useRef<HTMLImageElement | null>(null);
+  const photoLandmarksRef = useRef<Point[] | null>(null);
+  const trianglesRef = useRef<number[][]>([]);
+  const rafRef = useRef<number>(0);
   const lastVideoTimeRef = useRef(-1);
-  const morphTargetsRef = useRef<Array<{ mesh: THREE.Mesh; dictionary: Record<string, number>; influences: number[] }>>([]);
-  const headBoneRef = useRef<THREE.Bone | null>(null);
-  const headRestRef = useRef<THREE.Quaternion | null>(null);
-  const headSmoothRef = useRef(new THREE.Quaternion());
-  const [status, setStatus] = useState("Upload a face-rigged GLB to begin");
+  const [status, setStatus] = useState("Upload a reference face photo to begin");
   const [error, setError] = useState("");
   const [running, setRunning] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
-  const [modelName, setModelName] = useState("");
-  const [shapeCount, setShapeCount] = useState(0);
+  const [photoName, setPhotoName] = useState("");
+  const [photoReady, setPhotoReady] = useState(false);
   const [faceDetected, setFaceDetected] = useState(false);
   const [fps, setFps] = useState(0);
-  const permissionNote = "Use only a person's likeness when you have permission.";
-
-  useEffect(() => {
-    const host = mountRef.current;
-    if (!host) return;
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#101521");
-    sceneRef.current = scene;
-    const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
-    camera.position.set(0, 1.35, 3.7);
-    camera3dRef.current = camera;
-    const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: "low-power" });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
-    renderer.setSize(host.clientWidth, host.clientHeight);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    host.appendChild(renderer.domElement);
-    rendererRef.current = renderer;
-    scene.add(new THREE.HemisphereLight(0xe8efff, 0x34313b, 2));
-    const key = new THREE.DirectionalLight(0xffffff, 2.1);
-    key.position.set(2, 4, 3);
-    scene.add(key);
-    const fill = new THREE.DirectionalLight(0xb6caff, 0.75);
-    fill.position.set(-3, 2, -2);
-    scene.add(fill);
-    const resize = () => {
-      if (!mountRef.current || !camera3dRef.current || !rendererRef.current) return;
-      const w = mountRef.current.clientWidth;
-      const h = mountRef.current.clientHeight;
-      camera3dRef.current.aspect = w / Math.max(1, h);
-      camera3dRef.current.updateProjectionMatrix();
-      rendererRef.current.setSize(w, h);
-    };
-    const observer = new ResizeObserver(resize);
-    observer.observe(host);
-    const render = () => {
-      renderRafRef.current = requestAnimationFrame(render);
-      renderer.render(scene, camera);
-    };
-    render();
-    return () => {
-      cancelAnimationFrame(renderRafRef.current);
-      cancelAnimationFrame(trackingRafRef.current);
-      observer.disconnect();
-      renderer.dispose();
-      if (renderer.domElement.parentNode === host) host.removeChild(renderer.domElement);
-      scene.clear();
-    };
-  }, []);
 
   useEffect(() => () => {
+    cancelAnimationFrame(rafRef.current);
     streamRef.current?.getTracks().forEach(track => track.stop());
     landmarkerRef.current?.close();
+    imageLandmarkerRef.current?.close();
   }, []);
 
-  async function loadModel(file?: File) {
+  function buildTriangles() {
+    const connections = FaceLandmarker.FACE_LANDMARKS_TESSELATION;
+    const adjacency = new Map<number, Set<number>>();
+    for (const edge of connections) {
+      if (!adjacency.has(edge.start)) adjacency.set(edge.start, new Set());
+      if (!adjacency.has(edge.end)) adjacency.set(edge.end, new Set());
+      adjacency.get(edge.start)!.add(edge.end);
+      adjacency.get(edge.end)!.add(edge.start);
+    }
+    const triangles: number[][] = [];
+    for (const [a, neighbours] of adjacency) {
+      for (const b of neighbours) {
+        if (b <= a) continue;
+        const common = adjacency.get(b);
+        if (!common) continue;
+        for (const c of common) {
+          if (c <= b || !neighbours.has(c)) continue;
+          triangles.push([a, b, c]);
+        }
+      }
+    }
+    return triangles;
+  }
+
+  async function loadPhoto(file?: File) {
     if (!file) return;
     setError("");
-    if (!file.name.toLowerCase().endsWith(".glb")) {
-      setError("Please choose a .glb file. The model needs facial morph targets (blendshapes) to copy expressions.");
+    if (!file.type.startsWith("image/")) {
+      setError("Choose a JPG, PNG or HEIC image.");
       return;
     }
-    const scene = sceneRef.current;
-    if (!scene) return;
-    setStatus("Loading 3D character…");
+    setStatus("Preparing your reference photo…");
     try {
-      if (modelRef.current) {
-        scene.remove(modelRef.current);
-        modelRef.current.traverse(obj => {
-          if (obj instanceof THREE.Mesh) {
-            obj.geometry.dispose();
-            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-            mats.forEach(mat => mat.dispose());
-          }
-        });
-      }
       const url = URL.createObjectURL(file);
-      const gltf = await new GLTFLoader().loadAsync(url);
-      URL.revokeObjectURL(url);
-      const model = gltf.scene;
-      const box = new THREE.Box3().setFromObject(model);
-      const size = box.getSize(new THREE.Vector3());
-      const center = box.getCenter(new THREE.Vector3());
-      if (!Number.isFinite(size.y) || size.y <= 0) throw new Error("The file does not contain a visible 3D model.");
-      model.position.sub(center);
-      model.position.y += size.y / 2;
-      model.scale.setScalar(2.1 / size.y);
-      scene.add(model);
-      modelRef.current = model;
-      const targets: Array<{ mesh: THREE.Mesh; dictionary: Record<string, number>; influences: number[] }> = [];
-      const headCandidates: THREE.Bone[] = [];
-      model.traverse(obj => {
-        const candidate = obj as THREE.Mesh;
-        if (candidate.isMesh && candidate.morphTargetDictionary && candidate.morphTargetInfluences) {
-          targets.push({ mesh: candidate, dictionary: candidate.morphTargetDictionary as Record<string, number>, influences: candidate.morphTargetInfluences });
+      const image = new Image();
+      image.onload = async () => {
+        try {
+          const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+          if (!imageLandmarkerRef.current) {
+            imageLandmarkerRef.current = await FaceLandmarker.createFromOptions(vision, {
+              baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task", delegate: "GPU" },
+              runningMode: "IMAGE",
+              numFaces: 1
+            }).catch(async () => FaceLandmarker.createFromOptions(vision, {
+              baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task", delegate: "CPU" },
+              runningMode: "IMAGE",
+              numFaces: 1
+            }));
+          }
+          const result = imageLandmarkerRef.current.detect(image);
+          const landmarks = result.faceLandmarks?.[0] as Point[] | undefined;
+          if (!landmarks || landmarks.length < 400) {
+            URL.revokeObjectURL(url);
+            setStatus("No clear face found in that photo");
+            setError("Try a clear, front-facing photo with one person, eyes open, good lighting and the whole face visible.");
+            return;
+          }
+          if (photoRef.current?.src.startsWith("blob:")) URL.revokeObjectURL(photoRef.current.src);
+          photoRef.current = image;
+          photoLandmarksRef.current = landmarks;
+          trianglesRef.current = buildTriangles();
+          setPhotoName(file.name);
+          setPhotoReady(true);
+          setStatus("Reference photo ready — start camera tracking");
+          URL.revokeObjectURL(url);
+        } catch (e) {
+          URL.revokeObjectURL(url);
+          setStatus("Could not prepare photo");
+          setError(e instanceof Error ? e.message : "The photo could not be processed.");
         }
-        if (obj instanceof THREE.Bone && /(^|[:_. -])head($|[:_. -])/i.test(obj.name)) headCandidates.push(obj);
-        else if (obj instanceof THREE.Bone && /head/i.test(obj.name)) headCandidates.push(obj);
-      });
-      const head = headCandidates[0] ?? null;
-      morphTargetsRef.current = targets;
-      headBoneRef.current = head;
-      headRestRef.current = head ? head.quaternion.clone() : null;
-      headSmoothRef.current.identity();
-      const names = new Set<string>();
-      targets.forEach(target => Object.keys(target.dictionary).forEach(name => names.add(name.toLowerCase().replace(/[^a-z0-9]/g, ""))));
-      setShapeCount(names.size);
-      setModelName(file.name);
-      const fit = new THREE.Box3().setFromObject(model);
-      const fitCenter = fit.getCenter(new THREE.Vector3());
-      const fitSize = fit.getSize(new THREE.Vector3());
-      const modelCamera = camera3dRef.current;
-      if (modelCamera) {
-        // Tight portrait framing to match the live camera preview:
-        // head, shoulders and upper chest rather than the full T-pose.
-        const portraitTarget = new THREE.Vector3(
-          fitCenter.x,
-          fit.min.y + fitSize.y * 0.80,
-          fitCenter.z
-        );
-        modelCamera.position.set(portraitTarget.x, portraitTarget.y, portraitTarget.z + 1.65);
-        modelCamera.lookAt(portraitTarget);
-      }
-      setStatus(targets.length ? "Character loaded — ready for facial tracking" : "Model loaded — no facial blendshapes found");
-      if (!targets.length) setError("This GLB has no facial morph targets. It can be displayed, but it cannot copy your expressions yet. We need a face-rigged model with ARKit-style blendshapes.");
+      };
+      image.onerror = () => {
+        URL.revokeObjectURL(url);
+        setStatus("Could not open photo");
+        setError("Try saving the image as JPG or PNG and upload it again.");
+      };
+      image.src = url;
     } catch (e) {
-      setStatus("Could not load model");
-      setError(e instanceof Error ? e.message : "The GLB file could not be opened.");
+      setStatus("Could not prepare photo");
+      setError(e instanceof Error ? e.message : "The photo could not be processed.");
+    }
+  }
+
+  function drawPhotoFace(live: Point[]) {
+    const canvas = canvasRef.current;
+    const image = photoRef.current;
+    const source = photoLandmarksRef.current;
+    if (!canvas || !image || !source || live.length < 400) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const width = canvas.width;
+    const height = canvas.height;
+    ctx.clearRect(0, 0, width, height);
+    const triangles = trianglesRef.current;
+    for (const [ia, ib, ic] of triangles) {
+      const s0 = source[ia], s1 = source[ib], s2 = source[ic];
+      const d0 = live[ia], d1 = live[ib], d2 = live[ic];
+      if (!s0 || !s1 || !s2 || !d0 || !d1 || !d2) continue;
+      const x0 = s0.x * image.naturalWidth, y0 = s0.y * image.naturalHeight;
+      const x1 = s1.x * image.naturalWidth, y1 = s1.y * image.naturalHeight;
+      const x2 = s2.x * image.naturalWidth, y2 = s2.y * image.naturalHeight;
+      const u0 = d0.x * width, v0 = d0.y * height;
+      const u1 = d1.x * width, v1 = d1.y * height;
+      const u2 = d2.x * width, v2 = d2.y * height;
+      const dx1 = x1 - x0, dy1 = y1 - y0, dx2 = x2 - x0, dy2 = y2 - y0;
+      const det = dx1 * dy2 - dx2 * dy1;
+      if (Math.abs(det) < 0.0001) continue;
+      const a = ((u1 - u0) * dy2 - (u2 - u0) * dy1) / det;
+      const c = (dx1 * (u2 - u0) - dx2 * (u1 - u0)) / det;
+      const b = ((v1 - v0) * dy2 - (v2 - v0) * dy1) / det;
+      const d = (dx1 * (v2 - v0) - dx2 * (v1 - v0)) / det;
+      const e = u0 - a * x0 - c * y0;
+      const f = v0 - b * x0 - d * y0;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(u0, v0);
+      ctx.lineTo(u1, v1);
+      ctx.lineTo(u2, v2);
+      ctx.closePath();
+      ctx.clip();
+      ctx.setTransform(a, b, c, d, e, f);
+      ctx.drawImage(image, 0, 0);
+      ctx.restore();
     }
   }
 
@@ -177,67 +174,37 @@ export default function FaceLab() {
       video.srcObject = stream;
       await video.play();
       setCameraReady(true);
-      setStatus("Loading face tracking model…");
+      setStatus("Loading face tracking…");
       const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
       let landmarker: FaceLandmarker;
       try {
         landmarker = await FaceLandmarker.createFromOptions(vision, {
           baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task", delegate: "GPU" },
-          runningMode: "VIDEO",
-          numFaces: 1,
-          outputFaceBlendshapes: true,
-          outputFacialTransformationMatrixes: true
+          runningMode: "VIDEO", numFaces: 1
         });
       } catch {
         landmarker = await FaceLandmarker.createFromOptions(vision, {
           baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task", delegate: "CPU" },
-          runningMode: "VIDEO",
-          numFaces: 1,
-          outputFaceBlendshapes: true,
-          outputFacialTransformationMatrixes: true
+          runningMode: "VIDEO", numFaces: 1
         });
       }
       landmarkerRef.current = landmarker;
       setRunning(true);
-      setStatus("Face tracking active");
+      setStatus(photoReady ? "Photo face replacement active" : "Face tracking active — upload a reference photo to see replacement");
       let frames = 0;
       let fpsStart = performance.now();
       let lastUi = 0;
       const loop = () => {
-        trackingRafRef.current = requestAnimationFrame(loop);
+        rafRef.current = requestAnimationFrame(loop);
         if (!video || !landmarkerRef.current || video.readyState < 2 || video.currentTime === lastVideoTimeRef.current) return;
         lastVideoTimeRef.current = video.currentTime;
         const result = landmarkerRef.current.detectForVideo(video, performance.now());
-        const categories = (result.faceBlendshapes?.[0]?.categories ?? []) as FaceShape[];
-        const found = !!result.faceLandmarks?.[0]?.length;
-        if (found) {
-          const scores = new Map(categories.map(item => [item.categoryName.toLowerCase().replace(/[^a-z0-9]/g, ""), item.score]));
-          for (const target of morphTargetsRef.current) {
-            for (const [name, index] of Object.entries(target.dictionary)) {
-              const key = name.toLowerCase().replace(/[^a-z0-9]/g, "");
-              const score = scores.get(key);
-              if (score !== undefined) target.influences[index] = target.influences[index] * 0.55 + score * 0.45;
-            }
-          }
-          const points = result.faceLandmarks?.[0] ?? [];
-          const leftEye = points[33];
-          const rightEye = points[263];
-          const nose = points[1];
-          const forehead = points[10];
-          const chin = points[152];
-          if (leftEye && rightEye && nose && forehead && chin && headBoneRef.current && headRestRef.current) {
-            const eyeMidX = (leftEye.x + rightEye.x) / 2;
-            const eyeMidY = (leftEye.y + rightEye.y) / 2;
-            const eyeWidth = Math.max(0.001, Math.abs(rightEye.x - leftEye.x));
-            const yaw = THREE.MathUtils.clamp((nose.x - eyeMidX) / eyeWidth * 1.25, -0.65, 0.65);
-            const pitch = THREE.MathUtils.clamp(((nose.y - eyeMidY) / Math.max(0.001, chin.y - forehead.y) - 0.38) * 1.2, -0.4, 0.4);
-            const roll = Math.atan2(rightEye.y - leftEye.y, rightEye.x - leftEye.x);
-            const target = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, -yaw, -roll, "YXZ"));
-            headSmoothRef.current.slerp(target, 0.28);
-            headBoneRef.current.quaternion.copy(headRestRef.current).multiply(headSmoothRef.current);
-          }
-        } else {
-          for (const target of morphTargetsRef.current) target.influences.fill(0);
+        const landmarks = result.faceLandmarks?.[0] as Point[] | undefined;
+        const found = !!landmarks?.length;
+        if (found && photoReady && landmarks) drawPhotoFace(landmarks);
+        else {
+          const ctx = canvasRef.current?.getContext("2d");
+          if (ctx && canvasRef.current) ctx.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
         }
         const now = performance.now();
         frames++;
@@ -246,7 +213,7 @@ export default function FaceLab() {
           frames = 0;
           fpsStart = now;
         }
-        if (now - lastUi > 500) {
+        if (now - lastUi > 400) {
           setFaceDetected(found);
           lastUi = now;
         }
@@ -255,8 +222,6 @@ export default function FaceLab() {
     } catch (e) {
       streamRef.current?.getTracks().forEach(track => track.stop());
       streamRef.current = null;
-      landmarkerRef.current?.close();
-      landmarkerRef.current = null;
       setRunning(false);
       setCameraReady(false);
       setStatus("Face tracking could not start");
@@ -265,43 +230,44 @@ export default function FaceLab() {
   }
 
   function stopTracking() {
-    cancelAnimationFrame(trackingRafRef.current);
+    cancelAnimationFrame(rafRef.current);
     streamRef.current?.getTracks().forEach(track => track.stop());
     streamRef.current = null;
-    setCameraReady(false);
     landmarkerRef.current?.close();
     landmarkerRef.current = null;
     lastVideoTimeRef.current = -1;
+    const canvas = canvasRef.current;
+    if (canvas) canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
+    setCameraReady(false);
     setRunning(false);
     setFaceDetected(false);
     setFps(0);
-    setStatus(modelRef.current ? "Tracking stopped" : "Upload a face-rigged GLB to begin");
+    setStatus(photoReady ? "Reference photo ready" : "Upload a reference face photo to begin");
   }
 
   return <main style={{minHeight:"100vh",background:"#090b12",color:"#f4f5f8",fontFamily:"Arial,sans-serif",padding:"22px 16px 40px"}}>
     <div style={{maxWidth:780,margin:"0 auto"}}>
       <Link href="/" style={{color:"#c8ff55",textDecoration:"none",fontSize:12}}>← BACK TO MIRROR-CALL</Link>
-      <p style={{color:"#c8ff55",fontSize:10,letterSpacing:2,marginTop:30}}>MIRROR-CALL / FACE LAB</p>
-      <h1 style={{fontSize:"clamp(34px,8vw,52px)",lineHeight:1.05,margin:"12px 0"}}>Make a character<br/>move like you.</h1>
-      <p style={{color:"#9da6b7",lineHeight:1.65,fontSize:14}}>A local iPhone test for driving a 3D person's expressions and head movement from your camera. Your camera video stays in this browser and is not uploaded by this page.</p>
+      <p style={{color:"#c8ff55",fontSize:10,letterSpacing:2,marginTop:30}}>MIRROR-CALL / PHOTO FACE LAB</p>
+      <h1 style={{fontSize:"clamp(34px,8vw,52px)",lineHeight:1.05,margin:"12px 0"}}>Use a real photo.<br/>Drive it with your face.</h1>
+      <p style={{color:"#9da6b7",lineHeight:1.65,fontSize:14}}>Upload one clear, front-facing portrait. Face Lab maps that photo onto your live facial movements. This is an experimental 2D photo warp, not yet a seamless AI face swap. Your photo and camera stay in this browser.</p>
       <div style={{marginTop:18,border:"1px solid #252c3b",borderRadius:15,overflow:"hidden",background:"#111520"}}>
-        <div style={{padding:15,borderBottom:"1px solid #252c3b"}}>
-          <div style={{fontSize:12,fontWeight:700,marginBottom:9}}>YOUR LIVE CAMERA</div>
-          <div style={{position:"relative",width:"100%",aspectRatio:"4 / 3",maxHeight:360,overflow:"hidden",borderRadius:11,background:"#05070c"}}>
-            <video ref={videoRef} playsInline muted autoPlay style={{display:"block",width:"100%",height:"100%",objectFit:"cover",transform:"scaleX(-1)"}}/>
-            {!cameraReady && <div style={{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center",padding:20,textAlign:"center",color:"#aab4c5",fontSize:13}}>Tap “Start iPhone face tracking” to see yourself here.</div>}
+        <div style={{padding:15}}>
+          <div style={{fontSize:12,fontWeight:700,marginBottom:9}}>LIVE CAMERA + PHOTO FACE</div>
+          <div style={{position:"relative",width:"100%",aspectRatio:"4 / 3",maxHeight:390,overflow:"hidden",borderRadius:11,background:"#05070c"}}>
+            <video ref={videoRef} playsInline muted autoPlay style={{position:"absolute",inset:0,display:"block",width:"100%",height:"100%",objectFit:"cover",transform:"scaleX(-1)"}}/>
+            <canvas ref={canvasRef} style={{position:"absolute",inset:0,width:"100%",height:"100%",transform:"scaleX(-1)",pointerEvents:"none"}}/>
+            {!cameraReady && <div style={{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center",padding:20,textAlign:"center",color:"#aab4c5",fontSize:13}}>Start face tracking to see your camera here.</div>}
             {cameraReady && <div style={{position:"absolute",left:10,top:10,background:"#c8ff55",color:"#10140a",borderRadius:20,padding:"5px 9px",fontSize:10,fontWeight:800}}>LIVE</div>}
           </div>
-          <p style={{fontSize:11,color:"#aab4c5",lineHeight:1.5,margin:"9px 0 0"}}>This is your camera preview. It stays on your device and is not sent anywhere by Face Lab.</p>
+          <p style={{fontSize:11,color:"#aab4c5",lineHeight:1.5,margin:"9px 0 0"}}>The uploaded photo is warped over your face as you move. Try to keep both faces facing forward.</p>
         </div>
-        <div style={{padding:"13px 15px 0",fontSize:12,fontWeight:700}}>3D CHARACTER PREVIEW</div>
-        <div ref={mountRef} style={{height:"min(42vh,340px)",minHeight:240,width:"100%"}}/>
         <div style={{padding:15,borderTop:"1px solid #252c3b"}}>
           <div style={{fontSize:12,color:"#c8ff55",fontWeight:700}}>{status}</div>
-          {modelName && <p style={{fontSize:11,color:"#aab4c5",margin:"7px 0"}}>{modelName} · {shapeCount} facial morph targets detected</p>}
+          {photoName && <p style={{fontSize:11,color:"#aab4c5",margin:"7px 0"}}>{photoName} · {photoReady ? "face landmarks found" : "processing"}</p>}
           <label style={{display:"flex",alignItems:"center",justifyContent:"center",padding:14,marginTop:12,borderRadius:9,background:"#252e40",color:"#f4f5f8",fontSize:13,fontWeight:700}}>
-            Upload face-rigged character (.GLB)
-            <input type="file" accept=".glb,model/gltf-binary" onChange={e => loadModel(e.target.files?.[0])} style={{display:"none"}}/>
+            Upload reference face photo (JPG / PNG)
+            <input type="file" accept="image/jpeg,image/png,image/webp,image/heic" onChange={e => loadPhoto(e.target.files?.[0])} style={{display:"none"}}/>
           </label>
           <button onClick={running ? stopTracking : startTracking} style={{width:"100%",border:0,borderRadius:9,padding:15,marginTop:10,background:running?"#30394b":"#c8ff55",color:running?"#fff":"#10140a",fontWeight:800,fontSize:14}}>{running ? "Stop face tracking" : "Start iPhone face tracking"}</button>
           <div style={{display:"flex",justifyContent:"space-between",gap:10,marginTop:12,fontSize:11,color:"#aab4c5"}}>
@@ -312,12 +278,10 @@ export default function FaceLab() {
         </div>
       </div>
       <div style={{marginTop:14,padding:14,border:"1px solid #252c3b",borderRadius:12,background:"#111520"}}>
-        <p style={{fontSize:12,fontWeight:700,margin:"0 0 7px"}}>What the character needs</p>
-        <p style={{fontSize:11,color:"#aab4c5",lineHeight:1.7,margin:0}}>For expressions, the GLB needs facial morph targets such as eyeBlinkLeft, mouthSmileLeft and jawOpen. A head bone is recommended for head turns. A normal rigged mannequin without facial morph targets cannot reproduce facial expressions.</p>
-        <p style={{fontSize:11,color:"#aab4c5",lineHeight:1.7,margin:"9px 0 0"}}>{permissionNote}</p>
+        <p style={{fontSize:12,fontWeight:700,margin:"0 0 7px"}}>Best photo for the test</p>
+        <p style={{fontSize:11,color:"#aab4c5",lineHeight:1.7,margin:0}}>Use one adult face, looking straight at the camera, evenly lit, with eyes, nose, mouth and jaw clearly visible. A single photo cannot reveal the far side of a face, so large head turns may stretch the image. Use a photo you own or have permission to use.</p>
       </div>
-      <p style={{fontSize:10,color:"#778397",lineHeight:1.7,marginTop:14}}>Prototype only: this page tests face tracking and avatar animation. It is not connected to the live call yet, and a successful result still needs iPhone performance testing.</p>
+      <p style={{fontSize:10,color:"#778397",lineHeight:1.7,marginTop:14}}>Prototype only: this first photo-based test deforms a still image using live face landmarks. It does not generate unseen angles, reconstruct a full head, or connect to the live call yet.</p>
     </div>
-
   </main>;
 }
