@@ -18,7 +18,7 @@ The framing experiment is a first technical milestone, not the finished characte
 1. Create a Supabase project.
 2. In Vercel, add:
    - `NEXT_PUBLIC_SUPABASE_URL`
-   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (recommended) or legacy `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 3. Deploy this repository with the Vercel framework preset set to Next.js.
 4. Open the site on two devices/browsers. Host generates a room code and shares the invite link; guest opens it and joins.
 
