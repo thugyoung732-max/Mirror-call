@@ -123,6 +123,11 @@ export default function FaceLab() {
     if (!canvas || !image || !source || live.length < 400) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    const video = videoRef.current;
+    if (video && video.videoWidth > 0 && (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight)) {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+    }
     const width = canvas.width;
     const height = canvas.height;
     ctx.clearRect(0, 0, width, height);
@@ -201,7 +206,7 @@ export default function FaceLab() {
         const result = landmarkerRef.current.detectForVideo(video, performance.now());
         const landmarks = result.faceLandmarks?.[0] as Point[] | undefined;
         const found = !!landmarks?.length;
-        if (found && photoReady && landmarks) drawPhotoFace(landmarks);
+        if (found && photoRef.current && photoLandmarksRef.current && landmarks) drawPhotoFace(landmarks);
         else {
           const ctx = canvasRef.current?.getContext("2d");
           if (ctx && canvasRef.current) ctx.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
