@@ -120,15 +120,16 @@ export default function FaceLab() {
       scene.add(model);
       modelRef.current = model;
       const targets: Array<{ mesh: THREE.Mesh; dictionary: Record<string, number>; influences: number[] }> = [];
-      let head: THREE.Bone | null = null;
+      const headCandidates: THREE.Bone[] = [];
       model.traverse(obj => {
         const candidate = obj as THREE.Mesh;
         if (candidate.isMesh && candidate.morphTargetDictionary && candidate.morphTargetInfluences) {
           targets.push({ mesh: candidate, dictionary: candidate.morphTargetDictionary as Record<string, number>, influences: candidate.morphTargetInfluences });
         }
-        if (obj instanceof THREE.Bone && /(^|[:_. -])head($|[:_. -])/i.test(obj.name)) head = obj;
-        if (obj instanceof THREE.Bone && !head && /head/i.test(obj.name)) head = obj;
+        if (obj instanceof THREE.Bone && /(^|[:_. -])head($|[:_. -])/i.test(obj.name)) headCandidates.push(obj);
+        else if (obj instanceof THREE.Bone && /head/i.test(obj.name)) headCandidates.push(obj);
       });
+      const head = headCandidates[0] ?? null;
       morphTargetsRef.current = targets;
       headBoneRef.current = head;
       headRestRef.current = head ? head.quaternion.clone() : null;
