@@ -17,12 +17,13 @@ export default function FaceLab() {
   const modelRef = useRef<THREE.Object3D | null>(null);
   const landmarkerRef = useRef<FaceLandmarker | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const rafRef = useRef<number>(0);
+  const renderRafRef = useRef<number>(0);
+  const trackingRafRef = useRef<number>(0);
   const lastVideoTimeRef = useRef(-1);
   const morphTargetsRef = useRef<Array<{ mesh: THREE.Mesh; dictionary: Record<string, number>; influences: number[] }>>([]);
   const headBoneRef = useRef<THREE.Bone | null>(null);
   const headRestRef = useRef<THREE.Quaternion | null>(null);
-  const headOffsetRef = useRef(new THREE.Euler());
+  const headSmoothRef = useRef(new THREE.Quaternion());
   const [status, setStatus] = useState("Upload a face-rigged GLB to begin");
   const [error, setError] = useState("");
   const [running, setRunning] = useState(false);
@@ -30,7 +31,7 @@ export default function FaceLab() {
   const [shapeCount, setShapeCount] = useState(0);
   const [faceDetected, setFaceDetected] = useState(false);
   const [fps, setFps] = useState(0);
-  const [permissionNote, setPermissionNote] = useState("Use only a person's likeness when you have permission.");
+  const permissionNote = "Use only a person's likeness when you have permission.";
 
   useEffect(() => {
     const host = mountRef.current;
@@ -65,12 +66,13 @@ export default function FaceLab() {
     const observer = new ResizeObserver(resize);
     observer.observe(host);
     const render = () => {
-      rafRef.current = requestAnimationFrame(render);
+      renderRafRef.current = requestAnimationFrame(render);
       renderer.render(scene, camera);
     };
     render();
     return () => {
-      cancelAnimationFrame(rafRef.current);
+      cancelAnimationFrame(renderRafRef.current);
+      cancelAnimationFrame(trackingRafRef.current);
       observer.disconnect();
       renderer.dispose();
       if (renderer.domElement.parentNode === host) host.removeChild(renderer.domElement);
@@ -130,6 +132,7 @@ export default function FaceLab() {
       morphTargetsRef.current = targets;
       headBoneRef.current = head;
       headRestRef.current = head ? head.quaternion.clone() : null;
+      headSmoothRef.current.identity();
       const names = new Set<string>();
       targets.forEach(target => Object.keys(target.dictionary).forEach(name => names.add(name.toLowerCase().replace(/[^a-z0-9]/g, ""))));
       setShapeCount(names.size);
@@ -190,7 +193,7 @@ export default function FaceLab() {
       let fpsStart = performance.now();
       let lastUi = 0;
       const loop = () => {
-        rafRef.current = requestAnimationFrame(loop);
+        trackingRafRef.current = requestAnimationFrame(loop);
         if (!video || !landmarkerRef.current || video.readyState < 2 || video.currentTime === lastVideoTimeRef.current) return;
         lastVideoTimeRef.current = video.currentTime;
         const result = landmarkerRef.current.detectForVideo(video, performance.now());
@@ -219,9 +222,8 @@ export default function FaceLab() {
             const pitch = THREE.MathUtils.clamp(((nose.y - eyeMidY) / Math.max(0.001, chin.y - forehead.y) - 0.38) * 1.2, -0.4, 0.4);
             const roll = Math.atan2(rightEye.y - leftEye.y, rightEye.x - leftEye.x);
             const target = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, -yaw, -roll, "YXZ"));
-            headOffsetRef.current.setFromQuaternion(target);
-            const smoothed = new THREE.Quaternion().slerpQuaternions(new THREE.Quaternion(), target, 0.32);
-            headBoneRef.current.quaternion.copy(headRestRef.current).multiply(smoothed);
+            headSmoothRef.current.slerp(target, 0.28);
+            headBoneRef.current.quaternion.copy(headRestRef.current).multiply(headSmoothRef.current);
           }
         } else {
           for (const target of morphTargetsRef.current) target.influences.fill(0);
@@ -251,7 +253,7 @@ export default function FaceLab() {
   }
 
   function stopTracking() {
-    cancelAnimationFrame(rafRef.current);
+    cancelAnimationFrame(trackingRafRef.current);
     streamRef.current?.getTracks().forEach(track => track.stop());
     streamRef.current = null;
     landmarkerRef.current?.close();
