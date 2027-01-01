@@ -150,7 +150,7 @@ export default function Home() {
     <section className="hero">
       <div className="eyebrow"><span className="live-dot"/> YOUR SPACE. YOUR CAMERA. YOUR RULES.</div>
       <h1>Face to face.<br/><em>On your terms.</em></h1>
-      <p className="intro">A private video room for real conversations and creative camera effects. Start a room, invite someone, and connect.</p>
+      <p className="intro">A private video room built for live character experiences. Start with an iPhone camera and body-tracking check, then create a room and invite someone.</p><p className="intro" style={{marginTop:14}}><a href="/camera-check" style={{color:"var(--lime)",textDecoration:"none",fontWeight:700}}>Test iPhone camera + automatic framing ↗</a></p>
     </section>
     {!joined ? <section className="setup panel">
       <div className="panel-head"><div><span className="step">01 / START HERE</span><h2>{role === "host" ? "Create your room" : "Join a room"}</h2></div><span className="status-pill"><span className="status-dot"/> {hasConfig ? "SYSTEM READY" : "SETUP REQUIRED"}</span></div>
