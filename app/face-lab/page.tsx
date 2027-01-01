@@ -144,14 +144,15 @@ export default function FaceLab() {
       const fitSize = fit.getSize(new THREE.Vector3());
       const modelCamera = camera3dRef.current;
       if (modelCamera) {
-        // Frame the avatar from the top of the head down to the hands/waist.
-        const upperBodyTarget = new THREE.Vector3(
+        // Tight portrait framing to match the live camera preview:
+        // head, shoulders and upper chest rather than the full T-pose.
+        const portraitTarget = new THREE.Vector3(
           fitCenter.x,
-          fit.min.y + fitSize.y * 0.69,
+          fit.min.y + fitSize.y * 0.80,
           fitCenter.z
         );
-        modelCamera.position.set(upperBodyTarget.x, upperBodyTarget.y, upperBodyTarget.z + 2.55);
-        modelCamera.lookAt(upperBodyTarget);
+        modelCamera.position.set(portraitTarget.x, portraitTarget.y, portraitTarget.z + 1.65);
+        modelCamera.lookAt(portraitTarget);
       }
       setStatus(targets.length ? "Character loaded — ready for facial tracking" : "Model loaded — no facial blendshapes found");
       if (!targets.length) setError("This GLB has no facial morph targets. It can be displayed, but it cannot copy your expressions yet. We need a face-rigged model with ARKit-style blendshapes.");
