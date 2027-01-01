@@ -27,6 +27,7 @@ export default function FaceLab() {
   const [status, setStatus] = useState("Upload a face-rigged GLB to begin");
   const [error, setError] = useState("");
   const [running, setRunning] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
   const [modelName, setModelName] = useState("");
   const [shapeCount, setShapeCount] = useState(0);
   const [faceDetected, setFaceDetected] = useState(false);
@@ -167,6 +168,7 @@ export default function FaceLab() {
       streamRef.current = stream;
       video.srcObject = stream;
       await video.play();
+      setCameraReady(true);
       setStatus("Loading face tracking model…");
       const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
       let landmarker: FaceLandmarker;
@@ -248,6 +250,7 @@ export default function FaceLab() {
       landmarkerRef.current?.close();
       landmarkerRef.current = null;
       setRunning(false);
+      setCameraReady(false);
       setStatus("Face tracking could not start");
       setError(e instanceof Error ? e.message : "Camera permission or face tracking failed. Try Safari and allow camera access.");
     }
@@ -257,6 +260,7 @@ export default function FaceLab() {
     cancelAnimationFrame(trackingRafRef.current);
     streamRef.current?.getTracks().forEach(track => track.stop());
     streamRef.current = null;
+    setCameraReady(false);
     landmarkerRef.current?.close();
     landmarkerRef.current = null;
     lastVideoTimeRef.current = -1;
@@ -273,7 +277,17 @@ export default function FaceLab() {
       <h1 style={{fontSize:"clamp(34px,8vw,52px)",lineHeight:1.05,margin:"12px 0"}}>Make a character<br/>move like you.</h1>
       <p style={{color:"#9da6b7",lineHeight:1.65,fontSize:14}}>A local iPhone test for driving a 3D person's expressions and head movement from your camera. Your camera video stays in this browser and is not uploaded by this page.</p>
       <div style={{marginTop:18,border:"1px solid #252c3b",borderRadius:15,overflow:"hidden",background:"#111520"}}>
-        <div ref={mountRef} style={{height:"min(58vh,460px)",minHeight:300,width:"100%"}}/>
+        <div style={{padding:15,borderBottom:"1px solid #252c3b"}}>
+          <div style={{fontSize:12,fontWeight:700,marginBottom:9}}>YOUR LIVE CAMERA</div>
+          <div style={{position:"relative",width:"100%",aspectRatio:"4 / 3",maxHeight:360,overflow:"hidden",borderRadius:11,background:"#05070c"}}>
+            <video ref={videoRef} playsInline muted autoPlay style={{display:"block",width:"100%",height:"100%",objectFit:"cover",transform:"scaleX(-1)"}}/>
+            {!cameraReady && <div style={{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center",padding:20,textAlign:"center",color:"#aab4c5",fontSize:13}}>Tap “Start iPhone face tracking” to see yourself here.</div>}
+            {cameraReady && <div style={{position:"absolute",left:10,top:10,background:"#c8ff55",color:"#10140a",borderRadius:20,padding:"5px 9px",fontSize:10,fontWeight:800}}>LIVE</div>}
+          </div>
+          <p style={{fontSize:11,color:"#aab4c5",lineHeight:1.5,margin:"9px 0 0"}}>This is your camera preview. It stays on your device and is not sent anywhere by Face Lab.</p>
+        </div>
+        <div style={{padding:"13px 15px 0",fontSize:12,fontWeight:700}}>3D CHARACTER PREVIEW</div>
+        <div ref={mountRef} style={{height:"min(42vh,340px)",minHeight:240,width:"100%"}}/>
         <div style={{padding:15,borderTop:"1px solid #252c3b"}}>
           <div style={{fontSize:12,color:"#c8ff55",fontWeight:700}}>{status}</div>
           {modelName && <p style={{fontSize:11,color:"#aab4c5",margin:"7px 0"}}>{modelName} · {shapeCount} facial morph targets detected</p>}
@@ -296,6 +310,6 @@ export default function FaceLab() {
       </div>
       <p style={{fontSize:10,color:"#778397",lineHeight:1.7,marginTop:14}}>Prototype only: this page tests face tracking and avatar animation. It is not connected to the live call yet, and a successful result still needs iPhone performance testing.</p>
     </div>
-    <video ref={videoRef} playsInline muted style={{position:"fixed",width:1,height:1,opacity:0,pointerEvents:"none",left:-10,top:-10}}/>
+
   </main>;
 }
