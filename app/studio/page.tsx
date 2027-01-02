@@ -52,7 +52,7 @@ export default function StudioPage() {
       return;
     }
     setReady(true);
-    setStatus("Project prepared. The AI video transformation engine still needs to be connected.");
+    setStatus("Project prepared. Inputs are prepared locally. The free live-engine compatibility test is available in Live Engine Lab.");
   }
 
   return <main style={{minHeight:"100vh",background:"#090b12",color:"#f4f5f8",fontFamily:"Arial,sans-serif",padding:"22px 16px 48px"}}>
@@ -97,9 +97,9 @@ export default function StudioPage() {
       </section>
 
       <section style={{marginTop:14,padding:16,border:"1px solid #6b5727",borderRadius:18,background:"#211b10"}}>
-        <div style={{fontSize:11,color:"#f4c66a",letterSpacing:1.4,fontWeight:700}}>AI PROCESSING ENGINE · NOT CONNECTED YET</div>
-        <h2 style={{fontSize:21,margin:"10px 0 8px"}}>{ready ? "Your project is ready for processing" : "Transformation engine is the next build step"}</h2>
-        <p style={{fontSize:13,color:"#d0c4a9",lineHeight:1.65,margin:0}}>This studio currently prepares and previews your inputs locally. It does not generate a face-swapped video yet. Realistic video-to-video replacement requires a compatible AI model and compute/API access; we will connect that next rather than show you a fake result.</p>
+        <div style={{fontSize:11,color:"#f4c66a",letterSpacing:1.4,fontWeight:700}}>VIDEO TRANSFORMATION · ENGINE RESEARCH</div>
+        <h2 style={{fontSize:21,margin:"10px 0 8px"}}>{ready ? "Your project is ready for processing" : "Free engine compatibility comes first"}</h2>
+        <p style={{fontSize:13,color:"#d0c4a9",lineHeight:1.65,margin:0}}>This studio currently previews your selected files locally; it does not generate a transformed video yet. We are prioritising a browser-based live face engine that can later feed directly into MIRROR-CALL calls. Whole-head and full-body replacement remain later goals. No paid generation API is connected.</p>
       </section>
 
       <p style={{fontSize:11,color:"#778196",lineHeight:1.6,marginTop:20}}>Your selected files are previewed in this browser. This page does not upload them to a server.</p>
