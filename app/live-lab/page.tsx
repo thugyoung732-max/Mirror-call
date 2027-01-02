@@ -18,6 +18,7 @@ export default function LiveLabPage() {
     setError("");
     const results: Check[] = [];
     const gpu = (navigator as Navigator & { gpu?: { requestAdapter: () => Promise<unknown> } }).gpu;
+    const cameraSupported = typeof navigator !== "undefined" && typeof navigator.mediaDevices?.getUserMedia === "function";
     results.push({
       label: "WebGPU",
       value: gpu ? "Available" : "Not available",
@@ -26,9 +27,9 @@ export default function LiveLabPage() {
     });
     results.push({
       label: "Camera access",
-      value: navigator.mediaDevices?.getUserMedia ? "Supported" : "Unavailable",
+      value: cameraSupported ? "Supported" : "Unavailable",
       detail: "Permission is requested only when you tap Start camera.",
-      ok: !!navigator.mediaDevices?.getUserMedia,
+      ok: cameraSupported,
     });
     results.push({
       label: "Canvas video stream",
