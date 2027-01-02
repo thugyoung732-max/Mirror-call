@@ -93,8 +93,11 @@ export default function LiveLabPage() {
     }
     setError("");
     setBenchmarkBusy(true);
-    canvas.width = 640;
-    canvas.height = 360;
+    const sourceWidth = video.videoWidth || 640;
+    const sourceHeight = video.videoHeight || 360;
+    const scale = Math.min(640 / sourceWidth, 360 / sourceHeight);
+    canvas.width = Math.max(1, Math.round(sourceWidth * scale));
+    canvas.height = Math.max(1, Math.round(sourceHeight * scale));
     let frames = 0;
     let raf = 0;
     const started = performance.now();
@@ -152,7 +155,7 @@ export default function LiveLabPage() {
         <div style={{marginTop:20,borderTop:"1px solid #293143",paddingTop:16}}>
           <strong>03 / FRAME PIPELINE BENCHMARK</strong>
           <p style={muted}>Measures how quickly this iPhone can copy live camera frames through a browser canvas for five seconds. This is not an AI face-swap test, but it gives us a real baseline before loading a model.</p>
-          <canvas ref={canvasRef} width={640} height={360} style={{display:"block",width:"100%",marginTop:12,borderRadius:12,background:"#05070c",aspectRatio:"16 / 9"}} />
+          <canvas ref={canvasRef} width={640} height={360} style={{display:"block",width:"100%",height:"auto",maxHeight:360,objectFit:"contain",marginTop:12,borderRadius:12,background:"#05070c"}} />
           <button onClick={runFrameBenchmark} disabled={!cameraOn || benchmarkBusy} style={{...button,opacity:!cameraOn || benchmarkBusy ? 0.55 : 1}}>{benchmarkBusy ? "MEASURING FRAMES…" : "RUN 5-SECOND FRAME TEST"}</button>
           {benchmark && <div style={{marginTop:12,padding:14,borderRadius:12,background:"#0b101a",border:"1px solid #293143"}}><strong style={{color:"#c8ff55",fontSize:24}}>{benchmark.fps} FPS</strong><p style={{...muted,margin:"4px 0"}}>{benchmark.frames} frames processed in five seconds · {benchmark.status}</p></div>}
         </div>
