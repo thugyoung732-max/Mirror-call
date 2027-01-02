@@ -46,7 +46,7 @@ export default function Home() {
     }
   }, []);
 
-  async function startCall(selectedRole: Role, roomCode: string) {
+  async function startCall(selectedRole: Role, roomCode: string, processedVideoTrack?: MediaStreamTrack) {
     if (!supabase) {
       setError("Connect Supabase first. Add the two public environment variables in Vercel.");
       return;
@@ -62,7 +62,7 @@ export default function Home() {
       // The call always sends one video track plus the original microphone.
       // A future AI engine can supply its processed track here without
       // changing the signalling or remote-peer code.
-      const outgoing = buildOutgoingStream(media);
+      const outgoing = buildOutgoingStream(media, processedVideoTrack);
       outgoingStream.current = outgoing;
       if (localVideo.current) localVideo.current.srcObject = outgoing;
 
