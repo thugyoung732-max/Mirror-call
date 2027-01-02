@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { ArrowUpRight, Camera, Copy, Link2, Mic, MicOff, PhoneOff, ShieldCheck, Video, VideoOff, Wifi } from "lucide-react";
+import { buildOutgoingStream } from "../lib/outgoing-stream";
 
 type Role = "host" | "guest";
 type Signal = { type: "offer" | "answer" | "candidate" | "ready"; data: any };
@@ -30,6 +31,7 @@ export default function Home() {
   const remoteVideo = useRef<HTMLVideoElement>(null);
   const pc = useRef<RTCPeerConnection | null>(null);
   const stream = useRef<MediaStream | null>(null);
+  const outgoingStream = useRef<MediaStream | null>(null);
   const channel = useRef<ReturnType<NonNullable<typeof supabase>["channel"]> | null>(null);
   const pendingCandidates = useRef<RTCIceCandidateInit[]>([]);
   const started = useRef(false);
@@ -56,12 +58,19 @@ export default function Home() {
     try {
       const media = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true });
       stream.current = media;
-      if (localVideo.current) localVideo.current.srcObject = media;
+
+      // The call always sends one video track plus the original microphone.
+      // A future AI engine can supply its processed track here without
+      // changing the signalling or remote-peer code.
+      const outgoing = buildOutgoingStream(media);
+      outgoingStream.current = outgoing;
+      if (localVideo.current) localVideo.current.srcObject = outgoing;
+
       const peer = new RTCPeerConnection({
         iceServers: [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun1.l.google.com:19302" }]
       });
       pc.current = peer;
-      media.getTracks().forEach(track => peer.addTrack(track, media));
+      outgoing.getTracks().forEach(track => peer.addTrack(track, outgoing));
       peer.ontrack = event => {
         if (remoteVideo.current) remoteVideo.current.srcObject = event.streams[0];
         setStatus("Connected");
@@ -125,11 +134,17 @@ export default function Home() {
   function leaveCall() {
     channel.current?.unsubscribe();
     pc.current?.close();
+    outgoingStream.current?.getTracks().forEach(track => track.stop());
     stream.current?.getTracks().forEach(track => track.stop());
     if (localVideo.current) localVideo.current.srcObject = null;
     if (remoteVideo.current) remoteVideo.current.srcObject = null;
-    pc.current = null; stream.current = null; channel.current = null;
-    started.current = false; setJoined(false); setStatus("Call ended");
+    pc.current = null;
+    stream.current = null;
+    outgoingStream.current = null;
+    channel.current = null;
+    started.current = false;
+    setJoined(false);
+    setStatus("Call ended");
   }
 
   async function copyInvite() {
@@ -139,10 +154,15 @@ export default function Home() {
   }
 
   function toggleMic() {
-    const next = !muted; stream.current?.getAudioTracks().forEach(t => t.enabled = !next); setMuted(next);
+    const next = !muted;
+    stream.current?.getAudioTracks().forEach(t => t.enabled = !next);
+    setMuted(next);
   }
   function toggleCamera() {
-    const next = !cameraOff; stream.current?.getVideoTracks().forEach(t => t.enabled = !next); setCameraOff(next);
+    const next = !cameraOff;
+    stream.current?.getVideoTracks().forEach(t => t.enabled = !next);
+    outgoingStream.current?.getVideoTracks().forEach(t => t.enabled = !next);
+    setCameraOff(next);
   }
 
   return <main className="shell">
