@@ -87,3 +87,28 @@ A public Hugging Face repository named `victorisgeek/MobileFaceSwap` was checked
 References:
 - Hugging Face repository listing: https://huggingface.co/victorisgeek/MobileFaceSwap/tree/main
 - Upstream video inference example: https://github.com/Seanseattle/MobileFaceSwap/blob/master/video_test.py
+
+
+## Additional candidate review — OxiONNX and permissive swap weights
+
+Reviewed on 2027-01-02:
+- OxiONNX is a pure-Rust ONNX runtime with a browser/WASM path, but its own current project description says browser WASM inference is CPU-based; its WebGPU path is not yet wired into browser bindings. The public face-swap demo uses three graphs totalling roughly 350 MB and is an image/video demonstration, not a verified live-call track processor.
+- The public demo currently reports that its model manifest cannot be read (404), so it is not a reliable test target at present.
+- A separate model catalogue documents GHOST swap models as Apache-2.0, but their files are approximately 491–815 MB. That is a more permissive model licence lead, not a suitable lightweight iPhone payload.
+- The browser-inswapper implementation remains the closest architecture match for WebRTC because it returns a MediaStreamTrack, but its model weights are explicitly non-commercial research use and its first-load footprint is large. The user has already experienced repeated Safari reloads with that class of payload.
+
+Sources checked:
+- OxiONNX runtime and browser status: https://github.com/cool-japan/oxionnx
+- OxiONNX face-swap demo: https://swap.cooljapan.tech/
+- GHOST model size/licence comparison: https://github.com/eduardoabreu81/visage-forge-neo
+- Browser MediaStreamTrack implementation and model terms: https://github.com/robert-schmidt/browser-inswapper
+
+## Updated decision / next gate
+
+There is currently no verified candidate that simultaneously meets all four requirements:
+1. real identity replacement,
+2. small enough to load reliably on this iPhone in Safari,
+3. a browser-ready inference graph and live MediaStreamTrack path,
+4. model-weight terms compatible with the intended use.
+
+Do not integrate OxiONNX's 350 MB demo or the 491–815 MB GHOST models just to make visible progress. The next viable path is either (a) obtain and verify a genuinely small MobileFaceSwap checkpoint plus an exportable inference graph, or (b) locate a permissively licensed compact swapper model with a reproducible browser runtime. The existing MediaPipe tracker remains the validated baseline, not the final feature.
