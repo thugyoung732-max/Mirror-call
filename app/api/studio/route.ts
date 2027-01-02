@@ -32,6 +32,10 @@ export async function POST(request: NextRequest) {
       input: {
         video_url: videoUrl,
         reference_image_urls: [imageUrl],
+        prompt: prompt || "Replace the main person with @Image1, preserving the original motion, expressions, camera, background and audio.",
+        keep_original_outfit: true,
+        resolution: "720p",
+        enable_safety_checker: true,
       },
     });
     return NextResponse.json({ requestId: submitted.request_id, status: "IN_QUEUE" });
