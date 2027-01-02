@@ -52,3 +52,29 @@ The paper reports a 0.495M-parameter video face-swap network at 224x224 and 0.33
 ## Decision
 
 MobileFaceSwap is worth investigating because its published generator is unusually small. It is not yet an integratable browser engine. Do not add it to the live call or present it as working until checkpoint licensing, export, and iPhone Safari performance are verified.
+
+
+## Follow-up browser-engine comparison
+
+A second browser-native implementation, NewFace, was checked as a possible shortcut:
+- It advertises a browser-only ONNX Runtime Web + WebGPU pipeline.
+- Its documented model bundle is about 838 MB across detector, ArcFace identity encoder, InSwapper generator, face parser, and projection data.
+- It uses InsightFace identity/swap weights whose stated terms are non-commercial research. It is not a smaller or licensing-clean route for MIRROR-CALL.
+
+The browser-inswapper project is technically the closest match to our WebRTC architecture: it accepts a camera MediaStreamTrack and returns a transformed MediaStreamTrack. However, its own project and model terms are non-commercial/research-only, and the user already experienced repeated Safari reloads during its first model load. It is not a viable route to ship.
+
+## Deeper MobileFaceSwap source inspection
+
+The official repository's video example confirms the actual per-frame pipeline:
+- Load a separate ArcFace ResNet-100 identity model.
+- Load the MobileFaceSwap 224 checkpoint.
+- Load an InsightFace landmark/detection model.
+- Align the source image and each target frame.
+- Inject the identity embedding/features and swap checkpoint into the FaceSwap network.
+- Run inference, then reverse-align and composite the generated face with its mask.
+
+The repository's top-level README still says “Code will be released soon,” despite the source files being present. Its public tree contains Python source but no checkpoint weights. This reinforces that we cannot treat the 0.5M-parameter generator as a complete, downloadable, browser-ready engine.
+
+## Current engineering decision
+
+Do not spend the user's time on another large browser demo or add a fake face overlay. Keep the working MediaPipe tracker as the validated camera/face-tracking foundation. Continue investigating a small, legally usable identity-conditioned generator and a reproducible browser export. The first meaningful user test must show a real swapped identity, not just a tracking overlay.
