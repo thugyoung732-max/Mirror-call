@@ -7,11 +7,14 @@ type Check = { label: string; value: string; detail?: string; ok?: boolean | nul
 
 export default function LiveLabPage() {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [checks, setChecks] = useState<Check[]>([]);
   const [busy, setBusy] = useState(false);
   const [cameraOn, setCameraOn] = useState(false);
   const [error, setError] = useState("");
+  const [benchmark, setBenchmark] = useState<{ fps: number; frames: number; status: string } | null>(null);
+  const [benchmarkBusy, setBenchmarkBusy] = useState(false);
 
   async function runChecks() {
     setBusy(true);
@@ -79,6 +82,38 @@ export default function LiveLabPage() {
     }
   }
 
+
+  async function runFrameBenchmark() {
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext("2d", { alpha: false });
+    if (!video || !canvas || !context || video.readyState < 2) {
+      setError("Start the camera and wait for the preview before running the frame test.");
+      return;
+    }
+    setError("");
+    setBenchmarkBusy(true);
+    canvas.width = 640;
+    canvas.height = 360;
+    let frames = 0;
+    let raf = 0;
+    const started = performance.now();
+    await new Promise<void>(resolve => {
+      const draw = () => {
+        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+        frames += 1;
+        if (performance.now() - started < 5000) raf = requestAnimationFrame(draw);
+        else resolve();
+      };
+      raf = requestAnimationFrame(draw);
+    });
+    cancelAnimationFrame(raf);
+    const elapsed = (performance.now() - started) / 1000;
+    const fps = Math.round(frames / elapsed);
+    setBenchmark({ fps, frames, status: fps >= 24 ? "Good baseline" : fps >= 15 ? "Usable, but limited" : "Low frame throughput" });
+    setBenchmarkBusy(false);
+  }
+
   function stopCamera() {
     streamRef.current?.getTracks().forEach(track => track.stop());
     streamRef.current = null;
@@ -113,11 +148,20 @@ export default function LiveLabPage() {
         <button onClick={cameraOn ? stopCamera : startCamera} style={button}>{cameraOn ? "STOP CAMERA" : "START CAMERA TEST"}</button>
         {error && <p style={{color:"#ff9c9c",fontSize:12,lineHeight:1.5}}>{error}</p>}
         {cameraOn && <p style={{color:"#c8ff55",fontSize:12}}>Camera track is live in this browser.</p>}
+
+        <div style={{marginTop:20,borderTop:"1px solid #293143",paddingTop:16}}>
+          <strong>03 / FRAME PIPELINE BENCHMARK</strong>
+          <p style={muted}>Measures how quickly this iPhone can copy live camera frames through a browser canvas for five seconds. This is not an AI face-swap test, but it gives us a real baseline before loading a model.</p>
+          <canvas ref={canvasRef} width={640} height={360} style={{display:"block",width:"100%",marginTop:12,borderRadius:12,background:"#05070c",aspectRatio:"16 / 9"}} />
+          <button onClick={runFrameBenchmark} disabled={!cameraOn || benchmarkBusy} style={{...button,opacity:!cameraOn || benchmarkBusy ? 0.55 : 1}}>{benchmarkBusy ? "MEASURING FRAMES…" : "RUN 5-SECOND FRAME TEST"}</button>
+          {benchmark && <div style={{marginTop:12,padding:14,borderRadius:12,background:"#0b101a",border:"1px solid #293143"}}><strong style={{color:"#c8ff55",fontSize:24}}>{benchmark.fps} FPS</strong><p style={{...muted,margin:"4px 0"}}>{benchmark.frames} frames processed in five seconds · {benchmark.status}</p></div>}
+        </div>
+
       </section>
 
       <section style={{...panel,borderColor:"#6b5727",background:"#211b10"}}>
         <strong style={{color:"#f4c66a"}}>WHAT THIS TEST DOES — AND DOESN'T DO</strong>
-        <p style={{...muted,color:"#d0c4a9"}}>This is a hardware and browser compatibility check, not a face swap. A working camera and WebGPU do not guarantee smooth AI processing. We still need to validate the model's speed, memory use, heat and battery impact on this iPhone before enabling it in calls.</p>
+        <p style={{...muted,color:"#d0c4a9"}}>The frame test measures the camera-to-canvas pipeline only. It is not an AI face swap and does not predict final model speed. We still need to validate model support, memory use, heat and battery impact before enabling transformations in calls.</p>
       </section>
     </div>
   </main>;
