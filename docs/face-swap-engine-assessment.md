@@ -78,3 +78,12 @@ The repository's top-level README still says “Code will be released soon,” d
 ## Current engineering decision
 
 Do not spend the user's time on another large browser demo or add a fake face overlay. Keep the working MediaPipe tracker as the validated camera/face-tracking foundation. Continue investigating a small, legally usable identity-conditioned generator and a reproducible browser export. The first meaningful user test must show a real swapped identity, not just a tracking overlay.
+
+
+## Checkpoint mirror check (2027-01-02)
+
+A public Hugging Face repository named `victorisgeek/MobileFaceSwap` was checked as a possible source of ready-to-use weights. Its current file listing contains only the test scripts and demonstration media (about 25.7 MB total); it does not contain `MobileFaceSwap_224.pdparams` or `arcface.pdparams`. Its MIT model-card metadata therefore does not establish a licence for the missing upstream checkpoints. It cannot currently unblock reproduction or browser conversion.
+
+References:
+- Hugging Face repository listing: https://huggingface.co/victorisgeek/MobileFaceSwap/tree/main
+- Upstream video inference example: https://github.com/Seanseattle/MobileFaceSwap/blob/master/video_test.py
