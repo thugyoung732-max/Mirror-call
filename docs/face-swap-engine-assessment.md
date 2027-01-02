@@ -112,3 +112,39 @@ There is currently no verified candidate that simultaneously meets all four requ
 4. model-weight terms compatible with the intended use.
 
 Do not integrate OxiONNX's 350 MB demo or the 491–815 MB GHOST models just to make visible progress. The next viable path is either (a) obtain and verify a genuinely small MobileFaceSwap checkpoint plus an exportable inference graph, or (b) locate a permissively licensed compact swapper model with a reproducible browser runtime. The existing MediaPipe tracker remains the validated baseline, not the final feature.
+
+## Browser-ready MobileFaceSwap ONNX discovery (2027-01-02)
+
+A newer Timeline Studio implementation was found that already exports the MobileFaceSwap pipeline to browser-compatible ONNX and runs it through ONNX Runtime Web/WebGPU. This removes the earlier export/integration uncertainty, but it does not remove the device or licensing blockers.
+
+Pinned artifact inventory from its public source configuration:
+
+| Artifact | Bytes |
+| --- | ---: |
+| Identity encoder | 209,144,485 |
+| Conditioner | 82,888,707 |
+| Generator | 368,108 |
+| SCRFD detector + five landmarks | 16,923,827 |
+| Total | 309,325,127 bytes (about 295 MiB / 309 MB decimal) |
+
+The implementation uses:
+- SCRFD detection and five-point alignment;
+- identity extraction once per reference image;
+- a conditioner that creates identity-specific generator weights;
+- the 224x224 generator for each target frame;
+- inverse alignment, colour matching, and mask feathering;
+- ONNX Runtime Web in a worker, with WebGPU where available.
+
+This is a real browser implementation, not merely a paper proposal. However:
+1. The identity and conditioner files account for almost the entire download. The generator itself is tiny, but that does not make the complete pipeline lightweight.
+2. The public implementation explicitly classifies MobileFaceSwap / ArcFace / SCRFD weights as research weights and says the repository MIT licence does not grant commercial rights.
+3. The user previously experienced repeated Safari reloads while downloading a model bundle of roughly 300 MB. Asking them to download another bundle of essentially the same size is not an acceptable next test.
+4. The published 26 FPS result is on a MediaTek Dimensity 1100 Android phone, not this iPhone Safari environment. It is not a performance guarantee for MIRROR-CALL.
+
+Sources:
+- Timeline Studio model configuration and exact file sizes: https://github.com/MartinDelophy/ai-video-editor/blob/main/src/config/faceSwap.js
+- Timeline Studio model-weight licence notice: https://github.com/MartinDelophy/ai-video-editor/blob/main/MODEL_LICENSES.md
+- Browser pipeline architecture and model bundle size: https://developer.cloud.tencent.com/article/2719054
+- Original MobileFaceSwap paper: https://arxiv.org/abs/2201.03808
+
+Decision: keep this as the strongest technical prototype reference, but do not make it the default MIRROR-CALL engine or ask the user to download it until we have a materially smaller model bundle and clarified weight permissions.
