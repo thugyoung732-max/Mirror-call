@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 
 export default function StudioPage() {
@@ -14,11 +14,6 @@ export default function StudioPage() {
   const [ready, setReady] = useState(false);
   const videoInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
-
-  useEffect(() => () => {
-    if (videoUrl.startsWith("blob:")) URL.revokeObjectURL(videoUrl);
-    if (imageUrl.startsWith("blob:")) URL.revokeObjectURL(imageUrl);
-  }, [videoUrl, imageUrl]);
 
   function chooseVideo(file?: File) {
     if (!file) return;
